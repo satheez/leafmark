@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+
+# Mac app (SwiftPM)
+.build/
+build/
+Package.resolved
+.swiftpm/
+xcuserdata/
+*.xcodeproj/
+DerivedData/
+
+# Windows app (.NET)
+windows/**/bin/
+windows/**/obj/
+windows/out/
+windows/**/*.user
+.vs/
+
+# Renderer and checks
+node_modules/
+renderer/src/generated/
+package-lock.json
+
+# Release artifacts
+*.app
+*.zip
+dist/
+!renderer/dist/

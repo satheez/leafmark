@@ -1,0 +1,11 @@
+{
+  "name": "leafmark-checks",
+  "private": true,
+  "description": "Browser checks for the shared renderer and the Windows interface (run in CI).",
+  "scripts": {
+    "test": "node renderer/test/render-test.mjs && node renderer/test/api-test.mjs && node windows/test/ui-test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
