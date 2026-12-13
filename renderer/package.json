@@ -1,0 +1,23 @@
+{
+  "name": "leafmark-renderer",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Markdown preview renderer bundled into the Leafmark macOS app",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/render-test.mjs && node test/api-test.mjs"
+  },
+  "dependencies": {
+    "dompurify": "3.4.14",
+    "highlight.js": "11.12.0",
+    "js-yaml": "3.15.1",
+    "katex": "0.16.47",
+    "markdown-it": "14.2.0",
+    "mermaid": "11.16.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

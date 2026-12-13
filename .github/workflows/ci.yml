@@ -1,0 +1,94 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac app
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        env:
+          SIGN_IDENTITY: "-"
+        run: bash mac/build.sh --zip
+
+      - name: Check the app bundle
+        run: |
+          APP=mac/build/Leafmark.app
+          test -x "$APP/Contents/MacOS/Leafmark"
+          test -f "$APP/Contents/Resources/web/leafmark.js"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          plutil -lint "$APP/Contents/Info.plist"
+          codesign --verify --deep --strict "$APP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leafmark-mac
+          path: dist/*.zip
+          retention-days: 14
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        shell: pwsh
+        run: ./windows/build.ps1 -Zip
+
+      # Starts Leafmark.exe, shows the syntax showcase in a few layouts and saves a picture of each.
+      - name: Start the app and take screenshots
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "screenshots"
+          $p = Start-Process windows/out/x64/Leafmark.exe -ArgumentList "--screenshots", "`"$dir`"" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Leafmark didn't finish within 2 minutes" }
+          Get-Content (Join-Path $dir "screenshots.log") -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "Screenshots failed with exit code $($p.ExitCode)" }
+          $count = (Get-ChildItem $dir -Filter *.png).Count
+          if ($count -lt 4) { throw "Expected 4 screenshots, got $count" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leafmark-windows
+          path: dist/*.zip
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: leafmark-windows-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  browser:
+    name: Renderer and Windows interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install && npx playwright install --with-deps chromium
+      - name: Check the preview renderer and the Windows interface
+        run: npm test

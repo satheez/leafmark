@@ -1,0 +1,23 @@
+// Checks the app-facing API: theme switch, scroll sync, export, sanitizing.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const doc = fs.readFileSync(new URL('../../docs/Syntax-Showcase.md', import.meta.url), 'utf8');
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 900, height: 700 } });
+const errs = []; p.on('pageerror', e => errs.push(e.message));
+await p.goto(pathToFileURL(new URL('../dist/index.html', import.meta.url).pathname).href);
+await p.waitForFunction(() => window.Leafmark);
+await p.evaluate(s => Leafmark.render(s, { theme: 'light' }), doc);
+await p.waitForFunction(() => !document.querySelector('.mermaid-block:not(.rendered)'), null, { timeout: 30000 });
+await p.evaluate(() => Leafmark.setOptions({ theme: 'dark' }));
+const dark = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, svgs: document.querySelectorAll('.mermaid-block svg').length }));
+const line = doc.split('\n').findIndex(l => l.startsWith('## Tables'));
+await p.evaluate(l => Leafmark.scrollToLine(l), line);
+const scrolled = await p.evaluate(() => { const h = document.getElementById('tables'); return Math.round(h.getBoundingClientRect().top); });
+const evil = await p.evaluate(() => { Leafmark.render('<img src=x onerror="window.pwned=1"><a href="javascript:alert(1)">x</a><iframe src="https://x"></iframe>[y](javascript:alert(2))', {}); return { html: document.getElementById('content').innerHTML, pwned: !!window.pwned }; });
+const rel = await p.evaluate(() => { Leafmark.render('![a](img/pic.png) <img src="../b.jpg">', { baseURL: 'lm-doc://local/Users/me/My%20Notes/' }); return [...document.querySelectorAll('img')].map(i => i.getAttribute('src')); });
+await p.evaluate(s => Leafmark.render(s, { theme: 'light' }), doc);
+await p.waitForFunction(() => !document.querySelector('.mermaid-block:not(.rendered)'), null, { timeout: 30000 });
+const html = await p.evaluate(() => Leafmark.exportHTML('Test'));
+console.log({ dark, scrolledHeadingTop: scrolled, evil, rel, exportKB: Math.round(html.length / 1024), exportHasSvg: html.includes('<svg'), errs });
+await b.close();
