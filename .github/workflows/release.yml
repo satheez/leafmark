@@ -98,6 +98,8 @@ jobs:
           | Windows 10 or 11, 64-bit | `Leafmark-<version>-windows-x64.zip` |
           | Windows on Arm | `Leafmark-<version>-windows-arm64.zip` |
 
+          On a Mac you can also install it with Homebrew: `brew install --cask satheez/tap/leafmark`
+
           Leafmark isn't signed with a paid Apple or Microsoft certificate, so both systems warn the first time you open it. See [Install](https://github.com/satheez/leafmark#install) for the steps.
           NOTES
           sed -i "s/<version>/$VERSION/g; s/^          //" notes.md

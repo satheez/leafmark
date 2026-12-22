@@ -87,6 +87,16 @@ Leafmark isn't signed with a paid Apple or Microsoft certificate, so both system
 
 Needs **macOS 14 Sonoma or later**. Works on Apple silicon and Intel Macs.
 
+**With Homebrew:**
+
+```bash
+brew install --cask satheez/tap/leafmark
+```
+
+Homebrew keeps Leafmark up to date with `brew upgrade`. The first time you open it, follow step 4 below.
+
+**By hand:**
+
 1. Download `Leafmark-<version>-mac.zip` and double-click it to unzip.
 2. Drag **Leafmark** into your **Applications** folder.
 3. Open Leafmark. macOS says it can't check the app for malicious software. Click **Done**.
