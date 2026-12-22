@@ -44,9 +44,16 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-26
+    # GitHub often has no Apple-silicon Macs free; its Intel Macs build the same universal app.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest Xcode on this machine
+        run: |
+          XC="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+          swift --version
       - name: Build
         env:
           SIGN_IDENTITY: "-"

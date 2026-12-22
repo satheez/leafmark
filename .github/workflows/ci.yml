@@ -16,10 +16,16 @@ concurrency:
 jobs:
   mac:
     name: Mac app
-    # Release builds use macos-26 (newest SDK). Everyday checks use macos-15, which GitHub has more of.
-    runs-on: macos-15
+    # GitHub often has no Apple-silicon Macs free, so the checks run on its Intel Macs.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest Xcode on this machine
+        run: |
+          XC="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+          swift --version
 
       - name: Build
         env:
