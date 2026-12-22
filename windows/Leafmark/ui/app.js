@@ -1005,6 +1005,7 @@ async function openHelp(name) {
 
 async function withLightTheme(fn) {
   const t = theme();
+  preview().flush?.(); // a long document is added to the page in parts
   if (t !== 'light') await preview().setOptions({ theme: 'light' });
   try { return await fn(); }
   finally { if (t !== 'light') preview().setOptions({ theme: t }); }
@@ -1033,6 +1034,7 @@ async function printDoc() {
   renderPreview(active);
   workspace.classList.add('printing');
   const t = theme();
+  preview().flush?.(); // a long document is added to the page in parts
   if (t !== 'light') await preview().setOptions({ theme: 'light' });
   const done = () => {
     workspace.classList.remove('printing');
@@ -1090,6 +1092,7 @@ function find(backwards = false) {
       highlight(active);
     }
   } else if (previewReady) {
+    try { frame.contentWindow.Leafmark?.flush?.(); } catch (_) { /* preview not ready */ }
     found = frame.contentWindow.find(q, false, backwards, true, false, false, false);
   }
   $('#findStatus').textContent = found ? '' : 'No matches';

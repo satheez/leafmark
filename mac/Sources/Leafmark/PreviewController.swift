@@ -159,8 +159,12 @@ final class PreviewController: NSObject, ObservableObject {
         config.backwards = backwards
         config.wraps = true
         config.caseSensitive = false
-        webView.find(findText, configuration: config) { [weak self] result in
-            self?.findHasNoMatch = !result.matchFound
+        let text = findText
+        // A long document is added to the page in parts; make sure all of it is there first.
+        webView.evaluateJavaScript("window.Leafmark && Leafmark.flush && Leafmark.flush(); null") { [weak self] _, _ in
+            self?.webView.find(text, configuration: config) { [weak self] result in
+                self?.findHasNoMatch = !result.matchFound
+            }
         }
     }
 
@@ -199,7 +203,10 @@ final class PreviewController: NSObject, ObservableObject {
 
     func printDocument(saveTo url: URL? = nil) {
         Task { @MainActor in
-            // Paper is white, so print with the light theme.
+            // The whole document must be on the page, and paper is white, so print with the light theme.
+            _ = try? await webView.callAsyncJavaScript(
+                "if (window.Leafmark && Leafmark.flush) Leafmark.flush(); return null;",
+                arguments: [:], in: nil, contentWorld: .page)
             if options.theme != "light" {
                 themeBeforePrint = options.theme
                 _ = try? await webView.callAsyncJavaScript(

@@ -47,9 +47,36 @@ function langName(lang) {
   return def ? def.name : lang;
 }
 
+// Small least-recently-used cache: a long document re-renders on every edit, but most of it is unchanged.
+function lruCache(limit) {
+  const map = new Map();
+  return {
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    set(key, value) {
+      map.set(key, value);
+      if (map.size > limit) map.delete(map.keys().next().value);
+    },
+    clear() { map.clear(); },
+  };
+}
+
+const highlightCache = lruCache(2000);
+
 function highlight(code, lang) {
   if (lang && hljs.getLanguage(lang)) {
-    try { return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value; } catch (_) { /* plain */ }
+    const key = lang + '\u0000' + code;
+    const hit = highlightCache.get(key);
+    if (hit !== undefined) return hit;
+    let out = '';
+    try { out = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value; } catch (_) { /* plain */ }
+    highlightCache.set(key, out);
+    return out;
   }
   return '';
 }
@@ -168,7 +195,7 @@ function configureMermaid(mermaid) {
 }
 
 function fillCachedDiagrams(root) {
-  for (const block of root.querySelectorAll('.mermaid-block')) {
+  for (const block of root.querySelectorAll('.mermaid-block:not(.rendered)')) {
     const src = block.querySelector('.mermaid-src');
     if (!src) continue;
     block._src = src.textContent;
@@ -237,28 +264,233 @@ function applyOptions(opts = {}) {
   return prevTheme !== state.theme;
 }
 
+// ---------------------------------------------------------------------------
+// Incremental rendering
+//
+// The document is rendered as a list of top-level blocks (a paragraph, a list, a
+// table, a code block...). After an edit only the blocks whose HTML changed are
+// sanitized and replaced in the page; the rest, including drawn diagrams, stay.
+// ---------------------------------------------------------------------------
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+// How many HTML elements a raw HTML block leaves open (for example `<details>` before Markdown content).
+function htmlDepth(html) {
+  let depth = 0;
+  const re = /<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const tag = m[2].toLowerCase();
+    if (VOID_TAGS.has(tag) || m[3]) continue;
+    depth += m[1] ? -1 : 1;
+  }
+  return depth;
+}
+
+// Splits the token stream into top-level blocks. Raw HTML that opens an element
+// stays in one block with everything up to where the element closes.
+function splitBlocks(tokens) {
+  const blocks = [];
+  let start = 0;
+  let depth = 0; // open Markdown containers (lists, quotes, callouts...)
+  let open = 0; // open raw HTML elements
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    depth = Math.max(0, depth + t.nesting);
+    if (t.type === 'html_block') open = Math.max(0, open + htmlDepth(t.content));
+    if (depth === 0 && open === 0) {
+      blocks.push([start, i + 1]);
+      start = i + 1;
+    }
+  }
+  if (start < tokens.length) blocks.push([start, tokens.length]);
+  return blocks;
+}
+
+function firstLineOf(tokens, [from, to]) {
+  for (let i = from; i < to; i++) if (tokens[i].map) return tokens[i].map[0];
+  return 0;
+}
+
+const LINE_ATTRS = / data-(?:task-)?line="\d+"/g;
+// Blocks that map to a source line. Footnote text is rendered separately and numbers its own lines.
+const LINE_BLOCKS = '[data-line]:not(.footnotes [data-line])';
+const SPLIT = '<lm-split></lm-split>';
+const PURIFY_BATCH = { ...PURIFY, ADD_TAGS: [...PURIFY.ADD_TAGS, 'lm-split'] };
+const sanitizeCache = lruCache(4000);
+
+function sanitize(html) {
+  let clean = sanitizeCache.get(html);
+  if (clean === undefined) {
+    clean = DOMPurify.sanitize(html, PURIFY);
+    sanitizeCache.set(html, clean);
+  }
+  return clean;
+}
+
+// What is on the page now: one entry per block, with its nodes.
+let shown = []; // { key, line, nodes: Node[] }
+
+function nodesFor(html) {
+  const tpl = document.createElement('div');
+  tpl.innerHTML = sanitize(html);
+  return [...tpl.childNodes];
+}
+
+function shiftLines(nodes, delta) {
+  if (!delta) return;
+  for (const n of nodes) {
+    if (n.nodeType !== 1) continue;
+    for (const el of [n, ...n.querySelectorAll('[data-line],[data-task-line]')]) {
+      if (el.dataset.line !== undefined) el.dataset.line = String(Number(el.dataset.line) + delta);
+      if (el.dataset.taskLine !== undefined) el.dataset.taskLine = String(Number(el.dataset.taskLine) + delta);
+    }
+  }
+}
+
+function update(el, next) {
+  // Blocks that are the same at the start and at the end of the document are kept.
+  let head = 0;
+  while (head < next.length && head < shown.length && next[head].key === shown[head].key) head++;
+  let tail = 0;
+  while (tail < next.length - head && tail < shown.length - head &&
+    next[next.length - 1 - tail].key === shown[shown.length - 1 - tail].key) tail++;
+
+  for (let i = 0; i < head; i++) {
+    shiftLines(shown[i].nodes, next[i].line - shown[i].line);
+    next[i].nodes = shown[i].nodes;
+  }
+  for (let k = 0; k < tail; k++) {
+    const old = shown[shown.length - 1 - k];
+    const nb = next[next.length - 1 - k];
+    shiftLines(old.nodes, nb.line - old.line);
+    nb.nodes = old.nodes;
+  }
+
+  // Remove the changed middle and put the new blocks in its place.
+  for (let i = head; i < shown.length - tail; i++) for (const n of shown[i].nodes) n.remove();
+  const anchor = tail > 0 ? next[next.length - tail].nodes[0] || null : null;
+  let changed = next.slice(head, next.length - tail);
+  cancelPending();
+  if (changed.length > PROGRESSIVE_AFTER) {
+    // A long new document: show the first part now and add the rest in the background.
+    const later = changed.slice(PROGRESSIVE_FIRST);
+    changed = changed.slice(0, PROGRESSIVE_FIRST);
+    for (const b of later) { b.pendingKey = b.key; b.key = null; b.nodes = []; }
+    pending = { blocks: later, anchor, timer: setTimeout(addPending, 0) };
+  }
+  const frag = buildNodes(changed);
+  if (anchor && anchor.parentNode === el) el.insertBefore(frag, anchor);
+  else el.appendChild(frag);
+  for (const b of changed) delete b.html;
+  for (let i = 0; i < head; i++) delete next[i].html;
+  for (let k = 0; k < tail; k++) delete next[next.length - 1 - k].html;
+  shown = next;
+}
+
+// Sanitizes blocks and returns their nodes in a fragment; sets each block's `nodes`.
+function buildNodes(blocks) {
+  const frag = document.createDocumentFragment();
+  if (blocks.length > 8) {
+    // Many blocks: sanitize them in one pass, then split them up again.
+    const tpl = document.createElement('div');
+    tpl.innerHTML = DOMPurify.sanitize(
+      blocks.map((b) => b.html.replace(/<\/?lm-split\b[^>]*>/gi, '')).join(SPLIT), PURIFY_BATCH);
+    const all = [...tpl.childNodes];
+    const splits = all.filter((n) => n.nodeName === 'LM-SPLIT').length;
+    // Raw HTML that leaves an element open can swallow a marker; then do it block by block.
+    if (splits === blocks.length - 1 && tpl.querySelectorAll('lm-split').length === splits) {
+      let i = 0;
+      for (const b of blocks) b.nodes = [];
+      for (const n of all) {
+        if (n.nodeName === 'LM-SPLIT') { i++; continue; }
+        blocks[i].nodes.push(n);
+        frag.appendChild(n);
+      }
+      return frag;
+    }
+  }
+  for (const b of blocks) {
+    b.nodes = nodesFor(b.html);
+    for (const n of b.nodes) frag.appendChild(n);
+  }
+  return frag;
+}
+
+const PROGRESSIVE_AFTER = 400; // blocks
+const PROGRESSIVE_FIRST = 150;
+const PROGRESSIVE_STEP = 400;
+let pending = null; // { blocks, anchor, timer }
+
+function cancelPending() {
+  if (pending) clearTimeout(pending.timer);
+  pending = null;
+}
+
+// Adds the next part of a long document; with `all`, adds everything that is left.
+function addPending(all = false) {
+  if (!pending) return;
+  const el = root();
+  const part = all ? pending.blocks : pending.blocks.slice(0, PROGRESSIVE_STEP);
+  pending.blocks = pending.blocks.slice(part.length);
+  const frag = buildNodes(part);
+  for (const b of part) { b.key = b.pendingKey; delete b.pendingKey; delete b.html; }
+  const anchor = pending.anchor;
+  if (anchor && anchor.parentNode === el) el.insertBefore(frag, anchor);
+  else el.appendChild(frag);
+  fillCachedDiagrams(el);
+  renderDiagrams(el, renderGeneration);
+  if (pending.blocks.length) pending.timer = setTimeout(addPending, 0);
+  else pending = null;
+}
+
+function flushPending() {
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  addPending(true);
+}
+
+function resetShown() {
+  cancelPending();
+  shown = [];
+  root().textContent = '';
+}
+
 function render(source, opts) {
-  applyOptions(opts);
+  if (applyOptions(opts) || opts?.baseURL !== undefined && opts.baseURL !== lastBaseURL) {
+    // Links and images are resolved during sanitizing, so a new base address means a fresh page.
+    lastBaseURL = opts?.baseURL;
+    sanitizeCache.clear();
+    resetShown();
+  }
   const generation = ++renderGeneration;
   lastSource = source;
   const env = {};
-  let html;
-  try {
-    html = md.render(source, env);
-  } catch (e) {
-    html = `<pre class="render-error">${esc(String(e && e.stack || e))}</pre>`;
-  }
-  const clean = DOMPurify.sanitize(html, PURIFY);
   const el = root();
-  el.innerHTML = clean;
+  let next;
+  try {
+    const tokens = md.parse(source, env);
+    next = splitBlocks(tokens).map((range) => {
+      const html = md.renderer.render(tokens.slice(range[0], range[1]), md.options, env);
+      return { key: html.replace(LINE_ATTRS, ''), line: firstLineOf(tokens, range), html };
+    });
+  } catch (e) {
+    const html = `<pre class="render-error">${esc(String(e && e.stack || e))}</pre>`;
+    next = [{ key: html, line: 0, html }];
+  }
+  if (el.childNodes.length && !shown.length) el.textContent = '';
+  update(el, next);
   fillCachedDiagrams(el);
   renderDiagrams(el, generation);
   document.body.classList.toggle('empty', !source.trim());
   return { headings: env.headings || [] };
 }
 
+let lastBaseURL;
+
 // Returns a promise that settles once themed diagrams are redrawn (used before printing).
 function setOptions(opts) {
+  flushPending();
   const themeChanged = applyOptions(opts);
   if (!themeChanged || lastSource === null) return Promise.resolve();
   const el = root();
@@ -273,14 +505,17 @@ function setOptions(opts) {
 
 // Scroll so that source line `line` is at the top of the view.
 function scrollToLine(line) {
-  const blocks = [...root().querySelectorAll('[data-line]')];
+  flushPending();
+  const blocks = root().querySelectorAll(LINE_BLOCKS);
   if (!blocks.length) return;
-  let before = null, after = null;
-  for (const b of blocks) {
-    const l = Number(b.dataset.line);
-    if (l <= line) before = { el: b, line: l };
-    else { after = { el: b, line: l }; break; }
+  // Nested blocks can repeat a line number, but numbers never go down in page order.
+  let lo = 0, hi = blocks.length - 1, idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (Number(blocks[mid].dataset.line) <= line) { idx = mid; lo = mid + 1; } else hi = mid - 1;
   }
+  const before = idx >= 0 ? { el: blocks[idx], line: Number(blocks[idx].dataset.line) } : null;
+  const after = idx + 1 < blocks.length ? { el: blocks[idx + 1], line: Number(blocks[idx + 1].dataset.line) } : null;
   const top = (el) => el.getBoundingClientRect().top + window.scrollY;
   let y;
   if (!before) y = 0;
@@ -316,6 +551,7 @@ async function inlineLocalImages(scope) {
 }
 
 async function exportHTML(title) {
+  flushPending();
   const clone = root().cloneNode(true);
   clone.querySelectorAll('.code-copy, .heading-anchor').forEach((n) => n.remove());
   clone.querySelectorAll('.task-box').forEach((n) => n.setAttribute('disabled', ''));
@@ -329,7 +565,7 @@ async function exportHTML(title) {
     `<body class="exported"><main id="content" class="markdown-body">\n${clone.innerHTML}\n</main></body>\n</html>\n`;
 }
 
-window.Leafmark = { render, setOptions, scrollToLine, exportHTML };
+window.Leafmark = { render, setOptions, scrollToLine, exportHTML, flush: flushPending };
 
 // ---------------------------------------------------------------------------
 // Events -> native
@@ -375,12 +611,14 @@ document.addEventListener('click', (e) => {
 // Report the source line at the top of the view (drives the outline highlight).
 let scrollReport = null;
 function topSourceLine() {
-  let line = 0;
-  for (const b of root().querySelectorAll('[data-line]')) {
-    if (b.getBoundingClientRect().top > 60) break;
-    line = Number(b.dataset.line);
+  // Blocks are in page order, so a binary search finds the last one above the top edge.
+  const blocks = root().querySelectorAll(LINE_BLOCKS);
+  let lo = 0, hi = blocks.length - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid].getBoundingClientRect().top <= 60) { found = mid; lo = mid + 1; } else hi = mid - 1;
   }
-  return line;
+  return found < 0 ? 0 : Number(blocks[found].dataset.line);
 }
 window.addEventListener('scroll', () => {
   if (scrollReport) return;
