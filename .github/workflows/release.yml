@@ -32,6 +32,15 @@ jobs:
             echo "::error::'$v' is not a version number like 1.0.0"; exit 1
           fi
           echo "number=$v" >> "$GITHUB_OUTPUT"
+      - name: Stop if this version is already published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.number }}
+        run: |
+          draft="$(gh release view "v$V" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$draft" = "false" ]; then
+            echo "::error::v$V is already published. Release a new version number instead."; exit 1
+          fi
 
   mac:
     needs: version
