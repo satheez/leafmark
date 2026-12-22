@@ -34,11 +34,34 @@ jobs:
           plutil -lint "$APP/Contents/Info.plist"
           codesign --verify --deep --strict "$APP"
 
+      - name: Start the app and check that the showcase renders
+        run: |
+          DIR="$RUNNER_TEMP/mac-check"
+          mac/build/Leafmark.app/Contents/MacOS/Leafmark --self-check "$DIR" &
+          PID=$!
+          for _ in $(seq 1 120); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$PID" 2>/dev/null; then
+            kill "$PID"; cat "$DIR/self-check.log" 2>/dev/null || true
+            echo "::error::Leafmark didn't finish within 2 minutes"; exit 1
+          fi
+          CODE=0; wait "$PID" || CODE=$?
+          cat "$DIR/self-check.log" 2>/dev/null || true
+          if [ "$CODE" -ne 0 ]; then echo "::error::The self-check failed with exit code $CODE"; exit 1; fi
+          test -s "$DIR/mac-showcase.png"
+
       - uses: actions/upload-artifact@v4
         with:
           name: leafmark-mac
           path: dist/*.zip
           retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: leafmark-mac-check
+          path: ${{ runner.temp }}/mac-check
+          retention-days: 14
+          if-no-files-found: ignore
 
   windows:
     name: Windows app

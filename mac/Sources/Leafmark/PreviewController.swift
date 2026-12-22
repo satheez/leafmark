@@ -21,6 +21,10 @@ final class PreviewController: NSObject, ObservableObject {
 
     let webView: PreviewWebView
 
+    /// Every open preview (used by the self-check run).
+    private static let registry = NSHashTable<PreviewController>.weakObjects()
+    static var live: [PreviewController] { registry.allObjects }
+
     /// Called when a task-list checkbox is clicked: (0-based source line, checked).
     var onToggleTask: ((Int, Bool) -> Void)?
     /// Called as the preview scrolls, with the source line at the top of the view.
@@ -52,6 +56,7 @@ final class PreviewController: NSObject, ObservableObject {
         config.suppressesIncrementalRendering = false
         webView = PreviewWebView(frame: .zero, configuration: config)
         super.init()
+        Self.registry.add(self)
 
         webView.configuration.userContentController.add(WeakMessageHandler(self), name: "leafmark")
         webView.controller = self

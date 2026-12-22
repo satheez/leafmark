@@ -25,6 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if SelfCheck.isRunning {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated { SelfCheck.start() }
+            }
+            return
+        }
         guard DraftStore.isEnabled else { return }
         // Give window restoration and Finder "open file" requests a moment first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -41,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        !DraftStore.isEnabled
+        !DraftStore.isEnabled && !SelfCheck.isRunning
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

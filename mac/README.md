@@ -18,6 +18,8 @@ cd mac
 
 To work in Xcode, open `Package.swift`. Run from there and the app finds the renderer in `../renderer/dist` by itself.
 
+`build/Leafmark.app/Contents/MacOS/Leafmark --self-check <folder>` opens the syntax showcase, waits for its diagrams and maths, saves a picture and a short report in the folder, and quits with code 0 if everything rendered. The GitHub build runs it as a check.
+
 ## Layout
 
 | File | What it does |
@@ -31,3 +33,4 @@ To work in Xcode, open `Package.swift`. Run from there and the app finds the ren
 | `SidebarView.swift`, `Outline.swift` | Sidebar with drafts, recent files and the outline |
 | `SettingsView.swift`, `Settings.swift`, `Theme.swift` | Settings window, stored settings, colours |
 | `FileDrop.swift` | Opening Markdown files dropped on the window |
+| `SelfCheck.swift` | The `--self-check` launch check |

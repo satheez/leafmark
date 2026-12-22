@@ -188,7 +188,7 @@ scripts/    Helper scripts, such as collecting the third-party notices
 - **Windows:** needs the .NET 10 SDK. Run `./windows/build.ps1 -Run`. See [windows/README.md](windows/README.md).
 - **Renderer:** already built into `renderer/dist`. Rebuild it only after changing `renderer/src`: `cd renderer && npm install && npm run build`.
 
-Every push is built on GitHub for both systems, and the Windows app is started and screenshotted as a check. Pushing a tag such as `v1.0.0` builds both apps and creates a draft release with the zip files and checksums.
+Every push is built on GitHub for both systems. Both apps are then started and must render the syntax showcase, and the preview has to pass its tests in a browser. Pushing a tag such as `v1.0.0` builds both apps and creates a draft release with the zip files and checksums.
 
 ## Help and feedback
 
