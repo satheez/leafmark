@@ -1,7 +1,7 @@
 {
   "name": "leafmark-renderer",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Markdown preview renderer bundled into the Leafmark macOS app",
   "type": "module",
   "license": "MIT",

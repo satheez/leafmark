@@ -2,6 +2,18 @@
 
 All notable changes to Leafmark. Versions follow [semantic versioning](https://semver.org).
 
+## 1.0.1 – 2026-12-22
+
+### Both
+
+- Long documents are much faster. After an edit, only the changed part of the preview is redrawn, and diagrams that did not change stay as they are. On a 1 MB document the preview now shows in about a third of the time, and each edit takes about 0.2 seconds instead of nearly 4.
+- Very long documents (5 MB and more) no longer stop the preview from working. They show their first part straight away and load the rest in the background.
+- The outline follows the preview more smoothly on long documents, and no longer jumps when you scroll through footnotes.
+
+### Mac
+
+- Install with Homebrew: `brew install --cask satheez/tap/leafmark`.
+
 ## 1.0.0 – 2026-12-13
 
 The first public release, for Mac and Windows.

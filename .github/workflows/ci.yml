@@ -16,7 +16,8 @@ concurrency:
 jobs:
   mac:
     name: Mac app
-    runs-on: macos-26
+    # Release builds use macos-26 (newest SDK). Everyday checks use macos-15, which GitHub has more of.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
